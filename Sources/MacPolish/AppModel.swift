@@ -169,6 +169,7 @@ final class AppModel: ObservableObject {
     @Published var lastScanIncludedLargeFiles = true
     @Published var applications: [ApplicationItem] = []
     @Published var applicationState: ModuleState = .idle
+    @Published private(set) var removingApplications = false
     @Published var duplicateFiles: [DuplicateFile] = [] {
         didSet { duplicateGroups = Self.groups(of: duplicateFiles) }
     }
@@ -529,8 +530,7 @@ final class AppModel: ObservableObject {
     // MARK: Cleanup
 
     func setApplicationSelection(_ selected: Bool, id: UUID) {
-        guard let index = applications.firstIndex(where: { $0.id == id }), applications[index].canRemove,
-              applications[index].removalNote == nil else { return }
+        guard let index = applications.firstIndex(where: { $0.id == id }), applications[index].canSelectForRemoval else { return }
         applications[index].isSelected = selected
     }
 
@@ -543,13 +543,16 @@ final class AppModel: ObservableObject {
         applicationConfirmation = nil
         let selected = applications.filter(\.isSelected)
         guard !selected.isEmpty, applicationState != .loading else { return }
+        removingApplications = true
         applicationState = .loading
-        let uninstaller = ApplicationUninstaller(trashItem: services.trashItem)
+        let uninstaller = ApplicationUninstaller(trashItem: services.trashItem,
+                                                administratorTrashItem: services.administratorTrashItem)
 
         Task {
             let result = await BackgroundWork.run(qos: .userInitiated) { uninstaller.remove(selected) }
             applications.removeAll { result.removedIDs.contains($0.id) }
             applicationState = .ready
+            removingApplications = false
             recordCleanup("Applications", selected.map { ($0.id, $0.url, $0.totalSize) },
                           CleanupResult(removedCount: result.removedIDs.count, reclaimedBytes: result.reclaimedBytes,
                                         failures: result.failures, removedItemIDs: result.removedIDs, issues: result.issues))

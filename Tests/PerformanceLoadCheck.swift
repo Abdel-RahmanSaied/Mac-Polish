@@ -1674,7 +1674,8 @@ enum DuplicateScenario {
 
         // A tight deadline in the hashing phase: only verified groups come back, marked incomplete. A quarter of the
         // folders keeps this short; the deadline lands after their sampling phase (scaled from the full run), and the
-        // slowed full hashes make sure it is reached while hashing.
+        // first full hash crosses that deadline at every fixture scale. A fixed 1 ms delay per hash
+        // could finish the smoke fixture before its deadline and incorrectly fail a healthy engine.
         let subset = (0..<(chunks / 4)).map { URL(fileURLWithPath: scan + "/c\($0)") }
         let slowStart = Clock.now()
         let hashPhase = log.firstCall ?? full.seconds
@@ -1682,8 +1683,8 @@ enum DuplicateScenario {
         let deadline = Date(timeIntervalSinceNow: limit)
         let partial = autoreleasepool {
             DuplicateScanner().report(minimumSize: 1, roots: subset, deadline: deadline) { url in
-                usleep(1_000)
-                return try FileFingerprint.sha256(url)
+                Thread.sleep(forTimeInterval: max(0, deadline.timeIntervalSinceNow) + 0.002)
+                return try FileFingerprint.sha256(url, deadline: deadline)
             }
         }
         let partialSeconds = Clock.now() - slowStart

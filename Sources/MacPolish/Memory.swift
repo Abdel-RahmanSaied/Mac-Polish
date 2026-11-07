@@ -11,12 +11,18 @@ struct MemorySample: Identifiable, Sendable {
     let compressed: UInt64
     let swap: UInt64?
     let pressure: Int?
+    /// macOS thermal pressure, not a sensor temperature in degrees Celsius.
+    var thermalLevel: Int? = nil
     var percent: Double { total == 0 ? 0 : Double(used) / Double(total) * 100 }
     var pressureName: String {
         switch pressure { case 1: "Normal"; case 2: "Warning"; case 4: "Critical"; default: "Unavailable" }
     }
     var color: Color {
         switch pressure { case 1: .green; case 2: .orange; case 4: .red; default: .secondary }
+    }
+    var thermalName: String { HealthFormat.thermalName(thermalLevel) }
+    var thermalColor: Color {
+        switch thermalLevel { case 0: .green; case 1: .yellow; case 2: .orange; case 3: .red; default: .secondary }
     }
 }
 
@@ -55,7 +61,8 @@ enum MemoryReader {
         return MemorySample(date: Date(), total: total, used: used,
                             compressed: UInt64(stats.compressor_page_count) * UInt64(pageSize),
                             swap: swapOK ? swap.xsu_used : nil,
-                            pressure: pressureOK ? Int(pressure) : nil)
+                            pressure: pressureOK ? Int(pressure) : nil,
+                            thermalLevel: HealthFormat.thermalLevel(ProcessInfo.processInfo.thermalState))
     }
 
     /// Resident memory (RSS) of one process, read directly instead of launching `ps` every few seconds.
@@ -230,6 +237,13 @@ struct MemoryMenu: View {
                 ProgressView(value: sample.percent, total: 100).tint(sample.color)
                 Label("Pressure: " + sample.pressureName, systemImage: "circle.fill").foregroundStyle(sample.color)
                 Text("Swap: " + (sample.swap.map(memoryBytes) ?? "Unavailable")).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Thermal state: " + sample.thermalName, systemImage: "thermometer.medium")
+                        .foregroundStyle(sample.thermalColor)
+                    Text("Device temperature in °C unavailable")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
                 Text("Updated " + sample.date.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary)
             } else { ProgressView("Reading memory…") }
             Divider()

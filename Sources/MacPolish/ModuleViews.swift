@@ -53,7 +53,8 @@ struct ModuleNotice: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(3)
+                .help(text)
                 .padding(.horizontal, 30).padding(.bottom, 10)
                 .accessibilityLabel(text)
         }
@@ -65,6 +66,27 @@ struct ModuleNotice: View {
         case .cancelledWithResults: "stop.circle"
         default: "exclamationmark.triangle"
         }
+    }
+}
+
+/// Long denied-path reports stay inside their own scroll area instead of resizing the page.
+struct ScanWarningBanner: View {
+    let message: String
+    var onReview: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ScrollView {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .frame(height: 72)
+            if let onReview { Button("Review Scan Permissions…", action: onReview) }
+        }
+        .padding(.horizontal, 30).padding(.bottom, 12)
     }
 }
 
@@ -80,7 +102,8 @@ struct ScanGateBanner: View {
                 Image(systemName: icon(notice.kind)).foregroundStyle(.orange).font(.title3)
                 Text(notice.message)
                     .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(3)
+                    .help(notice.message)
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
                 actions(notice.kind)

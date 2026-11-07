@@ -9,15 +9,17 @@ struct ApplicationsView: View {
             moduleHeader(
                 title: "Applications",
                 subtitle: "Inspect application size, versions, and related leftover files.",
-                buttonTitle: "Refresh",
+                buttonTitle: model.removingApplications ? "Removing…" : "Refresh",
                 isBusy: model.applicationState == .loading,
-                onCancel: { model.cancelApplications() },
+                onCancel: model.removingApplications ? nil : { model.cancelApplications() },
                 action: { model.loadApplications(force: true) }
             )
 
+            TextField("Search applications", text: $model.applicationSearchText)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 30).padding(.bottom, 12)
             moduleContent
         }
-        .searchable(text: $model.applicationSearchText, placement: .toolbar, prompt: "Search applications")
         .task { model.loadApplications() }
         .cleanupConfirmation($model.applicationConfirmation, onConfirm: { _ in model.removeSelectedApplications() })
     }
@@ -32,13 +34,20 @@ struct ApplicationsView: View {
         } else if filteredApplications.isEmpty {
             ModuleNotice(presentation: presentation)
             ContentUnavailableView("No applications found", systemImage: "square.grid.2x2", description: Text("Try refreshing the application scan."))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ModuleNotice(presentation: presentation)
+            if model.removingApplications {
+                Label("Removing selected apps… Respond to any macOS authorization dialog; Cancel there to stop.", systemImage: "person.badge.key")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 30).padding(.bottom, 10)
+            } else {
+                ModuleNotice(presentation: presentation)
+            }
             List(filteredApplications) { application in
                 HStack(spacing: 14) {
                     Toggle("", isOn: selectionBinding(for: application))
                         .labelsHidden()
-                        .disabled(!application.canRemove || application.removalNote != nil)
+                        .disabled(!application.canSelectForRemoval)
                     Image(nsImage: AppIconCache.icon(for: application.url))
                         .resizable()
                         .scaledToFit()
@@ -50,10 +59,13 @@ struct ApplicationsView: View {
                                 Label("Protected", systemImage: "lock.fill")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                            } else if application.removalNote != nil {
+                            } else if application.requiresAdministrator {
                                 Label("Needs an administrator", systemImage: "person.badge.key")
                                     .font(.caption2)
                                     .foregroundStyle(.orange)
+                            } else if application.removalNote != nil {
+                                Label("Cannot remove", systemImage: "lock.fill")
+                                    .font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                         Text([application.version.map { "Version \($0)" }, application.bundleIdentifier].compactMap { $0 }.joined(separator: " · "))
@@ -165,14 +177,7 @@ struct DuplicatesView: View {
             )
 
             if let warning = model.duplicateWarning, model.duplicateState == .ready {
-                HStack(spacing: 10) {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Review Scan Permissions…") { model.access.presented = true }
-                }
-                .padding(.horizontal, 30).padding(.bottom, 12)
+                ScanWarningBanner(message: warning) { model.access.presented = true }
             }
 
             let presentation = ModulePresentation.of(model.duplicateState, hasResults: !model.duplicateGroups.isEmpty)
@@ -336,6 +341,7 @@ struct StorageMapView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("No storage data", systemImage: "chart.pie", description: Text("Start an analysis to map your storage."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task { model.analyzeStorage() }
@@ -607,6 +613,7 @@ struct StartupItemsView: View {
                 NotScannedView(subject: "Startup items") { model.loadStartupItems(force: true) }
             } else if model.startupEntries.isEmpty {
                 ContentUnavailableView("No startup items found", systemImage: "bolt.circle", description: Text("No launch agents were detected in standard locations."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(model.startupEntries) { entry in
                     HStack(spacing: 14) {
@@ -705,6 +712,7 @@ private struct FolderInspectionView: View {
     @ViewState private var loading = false
     @ViewState private var visibleCount = 200
     @ViewState private var requestID = UUID()
+    @ViewState private var cancellation: ScanCancellation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -753,10 +761,17 @@ private struct FolderInspectionView: View {
             } else { Spacer() }
         }.padding(24).frame(width: 760, height: 600)
             .task { if current == nil { load(start) } }
-            .onDisappear { requestID = UUID() }
+            .onDisappear {
+                requestID = UUID()
+                cancellation?.cancel()
+                cancellation = nil
+            }
     }
 
     private func load(_ url: URL) {
+        cancellation?.cancel()
+        let scanCancellation = ScanCancellation()
+        cancellation = scanCancellation
         let token = UUID()
         requestID = token
         current = url
@@ -766,7 +781,7 @@ private struct FolderInspectionView: View {
         loading = true
         Task {
             let answer = await BackgroundWork.run(qos: .userInitiated) {
-                DiskMapService.workerReader(url.path, DiskTreeOptions.detail, 180)
+                DiskMapService.workerReader(cancellation: scanCancellation)(url.path, DiskTreeOptions.detail, 180)
             }
             guard token == requestID else { return }
             switch answer {
@@ -774,6 +789,7 @@ private struct FolderInspectionView: View {
             case .failure(let error): failure = error.message
             }
             loading = false
+            cancellation = nil
         }
     }
 }

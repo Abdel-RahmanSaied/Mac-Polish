@@ -127,6 +127,12 @@ final class DeepScanModel: ObservableObject {
     }
 
     private func run(_ runner: Runner) async {
+        // Start and Cancel can arrive in the same main-actor turn, before these tasks run.
+        // Their modules have nothing to cancel yet; do not start that work afterwards.
+        guard !cancelledByUser else {
+            update(runner.id) { $0.status = .cancelled }
+            return
+        }
         let started = Date()
         update(runner.id) { $0.status = .running }
         runner.start()

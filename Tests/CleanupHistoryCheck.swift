@@ -222,7 +222,7 @@ enum CleanupHistoryCheck {
                                   canRemove: false, isSelected: true)
         let apps = CleanupConfirmation.forApplications([app])!
         precondition(apps.bytes == 1_024 && apps.groups[0].reason.contains("library data") && apps.title == "Move 1 app to Trash?")
-        precondition(apps.notes.contains { $0.contains("administrator") }, "Apps that will be skipped are announced")
+        precondition(apps.notes.contains { $0.contains("protected") && $0.contains("skipped") }, "Protected apps that will be skipped are announced")
 
         // Project artifacts: per kind, the regenerate hint, and a strong warning for virtual environments.
         func artifact(_ kind: ProjectArtifactKind, _ size: Int64) -> ProjectArtifact {

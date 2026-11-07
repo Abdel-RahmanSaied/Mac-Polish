@@ -17,6 +17,7 @@ struct ScanServices: Sendable {
     var appInsights: @Sendable ([String], ScanCancellation) -> Result<[ApplicationInsight], DiskScanFailure>
     /// Moves one item to Trash. Never a permanent delete.
     var trashItem: @Sendable (URL) throws -> Void
+    var administratorTrashItem: (@Sendable (URL) throws -> Void)? = nil
 
     static let live = ScanServices(
         basicScan: { includeLargeFiles, cancellation in
@@ -49,7 +50,8 @@ struct ScanServices: Sendable {
             return DiskScanService.readValue([ApplicationInsight].self, mode: "app-insights", arguments: ["--paths", json],
                                              timeout: 120, cancellation: cancellation)
         },
-        trashItem: { url in _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+        trashItem: { url in _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil) },
+        administratorTrashItem: { _ = try WorkspaceApplicationTrash.move($0) }
     )
 }
 

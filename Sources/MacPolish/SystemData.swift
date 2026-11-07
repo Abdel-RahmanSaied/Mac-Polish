@@ -287,6 +287,7 @@ struct SystemDataView: View {
                 }
             } else {
                 ContentUnavailableView("Understanding your storage", systemImage: "internaldrive", description: Text("The analysis runs in the background. You can continue using other tools."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task { if model.systemDataReport == nil { model.analyzeSystemData() } }

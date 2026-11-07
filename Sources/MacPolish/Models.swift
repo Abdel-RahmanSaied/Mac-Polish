@@ -160,6 +160,11 @@ struct ApplicationItem: Identifiable, Hashable, Sendable, Codable {
     var isSelected: Bool
     /// Why this app cannot be moved to Trash by Mac Polish (for example, another account owns it).
     var removalNote: String? = nil
+    /// A whole app bundle may be handed to the system Trash service for administrator approval.
+    var requiresAdministrator = false
+    var metadataSignature: String? = nil
+
+    var canSelectForRemoval: Bool { canRemove && (removalNote == nil || requiresAdministrator) }
 
     var totalSize: Int64 { size + leftoverSize }
 }

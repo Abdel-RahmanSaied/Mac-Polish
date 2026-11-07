@@ -31,22 +31,13 @@ struct ProjectArtifactsView: View {
         VStack(spacing: 0) {
             header
             if let warning = model.warning, model.state == .ready {
-                HStack(spacing: 10) {
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    if let onReviewPermissions {
-                        Button("Review Scan Permissions…", action: onReviewPermissions)
-                    }
-                }
-                .padding(.horizontal, 30).padding(.bottom, 12)
+                ScanWarningBanner(message: warning, onReview: onReviewPermissions)
             }
             if let message = model.cleanupMessage {
                 HStack(alignment: .top, spacing: 10) {
                     Label(message, systemImage: "trash")
                         .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3).help(message)
                         .textSelection(.enabled)
                     Spacer()
                     Button("Dismiss") { model.cleanupMessage = nil }.buttonStyle(.borderless)
@@ -93,6 +84,7 @@ struct ProjectArtifactsView: View {
             } actions: {
                 Button("Scan") { model.scan(force: true) }.buttonStyle(.borderedProminent)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loading where model.artifacts.isEmpty:
             VStack(spacing: 16) {
                 ProgressView().controlSize(.large)
@@ -113,6 +105,7 @@ struct ProjectArtifactsView: View {
                 }
                 .padding(.bottom, 24)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         default:
             // Earlier results stay visible after a later scan fails, is cancelled or is still running.
             ModuleNotice(presentation: .of(model.state, hasResults: true))

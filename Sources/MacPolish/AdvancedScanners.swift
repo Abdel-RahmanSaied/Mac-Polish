@@ -29,16 +29,14 @@ struct ApplicationScanner: Sendable {
                 let path = url.standardizedFileURL.path
                 guard seen.insert(path).inserted else { continue }
 
-                let bundle = Bundle(url: url)
-                let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                    ?? url.deletingPathExtension().lastPathComponent
-                let bundleID = bundle?.bundleIdentifier
-                let version = (bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+                let metadata = ApplicationBundleMetadata.read(url)
+                let name = metadata?.displayName ?? url.deletingPathExtension().lastPathComponent
+                let bundleID = metadata?.identifier
+                let version = metadata?.version
                 let leftovers = Self.leftovers(appName: name, bundleIdentifier: bundleID,
                                                library: fileManager.homeDirectoryForCurrentUser.appending(path: "Library"))
                 let isProtected = path.hasPrefix("/System/Applications/") || bundleID == "com.asaied.macpolish"
+                let removalIssue = isProtected ? nil : TrashValidation.preflight(url)
 
                 results.append(ApplicationItem(
                     id: UUID(),
@@ -51,10 +49,14 @@ struct ApplicationScanner: Sendable {
                     leftoverSize: leftovers.reduce(0) { $0 + allocatedSize(of: $1) },
                     canRemove: !isProtected,
                     isSelected: false,
-                    // Shown before selection: Finder can remove it with an administrator password; Mac Polish cannot.
-                    removalNote: isProtected ? nil : TrashValidation.preflight(url).flatMap {
-                        [.ownership, .readOnly, .locked].contains($0.kind) ? $0.detail : nil
-                    }
+                    removalNote: removalIssue.flatMap {
+                        if $0.kind == .ownership {
+                            return "Administrator approval is required. After you confirm uninstall, macOS handles the Trash operation and may ask an administrator to approve it. Cancelling keeps the app."
+                        }
+                        return [.readOnly, .locked].contains($0.kind) ? $0.detail : nil
+                    },
+                    requiresAdministrator: removalIssue?.kind == .ownership,
+                    metadataSignature: metadata?.signature
                 ))
             }
         }
@@ -251,14 +253,15 @@ struct ApplicationUninstaller: Sendable {
     var applicationRoots: [URL]? = nil
     /// Moves one item to Trash; injected by tests. Never a permanent delete.
     var trashItem: @Sendable (URL) throws -> Void = { url in _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+    /// Separate capability for whole app bundles only; never used for their Library data.
+    var administratorTrashItem: (@Sendable (URL) throws -> Void)? = nil
+    var applicationPreflight: @Sendable (URL) -> CleanupIssue? = { TrashValidation.preflight($0) }
 
-    /// The app at the scanned path is still the one that was reviewed: same bundle identifier and version.
-    /// Info.plist is read directly because `Bundle` caches per path and would miss an app updated in place.
+    /// The same fresh metadata resolver is used for scanning, revalidation and the system Trash service.
     static func isUnchanged(_ application: ApplicationItem) -> Bool {
-        let plist = application.url.appending(path: "Contents/Info.plist")
-        guard let info = NSDictionary(contentsOf: plist) as? [String: Any] else { return false }
-        let version = info["CFBundleShortVersionString"] as? String ?? info["CFBundleVersion"] as? String
-        return info["CFBundleIdentifier"] as? String == application.bundleIdentifier && version == application.version
+        guard let metadata = ApplicationBundleMetadata.read(application.url),
+              metadata.identifier == application.bundleIdentifier, metadata.version == application.version else { return false }
+        return application.metadataSignature.map { $0 == metadata.signature } ?? true
     }
 
     func remove(_ applications: [ApplicationItem]) -> ApplicationRemovalResult {
@@ -275,7 +278,8 @@ struct ApplicationUninstaller: Sendable {
                 continue
             }
 
-            if let issue = TrashValidation.preflight(application.url) {
+            let preflight = applicationPreflight(application.url)
+            if let issue = preflight, !(issue.kind == .ownership && administratorTrashItem != nil) {
                 failures.append(issue.message)
                 issues.append(issue)
                 continue
@@ -288,7 +292,11 @@ struct ApplicationUninstaller: Sendable {
                 continue
             }
             do {
-                try trashItem(application.url)
+                if preflight?.kind == .ownership, let administratorTrashItem {
+                    try administratorTrashItem(application.url)
+                } else {
+                    try trashItem(application.url)
+                }
                 reclaimedBytes += application.size
 
                 for leftover in application.leftoverURLs where isAllowedLeftover(leftover) {
@@ -312,6 +320,7 @@ struct ApplicationUninstaller: Sendable {
                 let issue = TrashValidation.issue(for: error as NSError, url: application.url)
                 failures.append(issue.message)
                 issues.append(issue)
+                if WorkspaceApplicationTrash.isCancellation(error as NSError) { break }
             }
         }
 

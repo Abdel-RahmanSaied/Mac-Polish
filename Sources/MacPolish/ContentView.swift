@@ -23,25 +23,58 @@ struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        GeometryReader { viewport in
-            mainContent
-                .frame(width: viewport.size.width, height: viewport.size.height)
-        }
+        mainContent
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var mainContent: some View {
-        NavigationSplitView {
+        HStack(spacing: 0) {
             SidebarView(selection: $model.destination)
-                .navigationSplitViewColumnWidth(min: 225, ideal: 240, max: 280)
-        } detail: {
-            ZStack {
-                LinearGradient(
-                    colors: [Color(nsColor: .windowBackgroundColor), Color.teal.opacity(0.055)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
+                .frame(width: 240)
+            Divider()
+            VStack(spacing: 0) {
+                UpdateBanner(updates: model.updates)
+                ScanGateBanner()
+                GeometryReader { viewport in
+                    page
+                        .frame(width: max(0, viewport.size.width), height: max(0, viewport.size.height), alignment: .topLeading)
+                        .clipped()
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                LinearGradient(colors: [Color(nsColor: .windowBackgroundColor), Color.teal.opacity(0.055)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+            }
+        }
+        .modifier(AccessSetupPresenter(access: model.access))
+        .sheet(isPresented: $model.showsCleanupHistory) {
+            CleanupHistoryView(model: model.cleanupHistory)
+        }
+        .sheet(isPresented: $model.showsCleanupDetails) {
+            if let outcome = model.cleanupOutcome {
+                CleanupDetailsView(outcome: outcome, onPermissions: model.reviewCleanupPermissions,
+                                   onClose: { model.showsCleanupDetails = false })
+            }
+        }
+        .background(MainWindowRegistration())
+        .tint(.cyan)
+        .alert(model.operationIssues.contains(where: \.needsAccess) ? "File access required" : "Mac Polish", isPresented: Binding(
+            get: { model.operationMessage != nil },
+            set: { if !$0 { model.operationMessage = nil } }
+        )) {
+            if model.operationIssues.contains(where: \.needsAccess) {
+                Button("Review Permissions…") { model.reviewCleanupPermissions() }
+            }
+            Button("View Details…") { model.reviewCleanupDetails() }
+            Button("OK", role: .cancel) { model.operationMessage = nil }
+        } message: {
+            Text(model.operationMessage ?? "")
+        }
+    }
 
+    @ViewBuilder private var page: some View {
                 switch model.destination {
                 case .overview:
                     OverviewView()
@@ -74,41 +107,6 @@ struct ContentView: View {
                 case .orphanedData:
                     OrphanedDataView(model: model.orphans, onReviewPermissions: { model.access.presented = true })
                 }
-            }
-            // Detail column only: across the whole split view, the banner overlapped the sidebar
-            // header, which runs under the hidden title bar and does not take this inset into account.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    UpdateBanner(updates: model.updates)
-                    ScanGateBanner()
-                }
-            }
-        }
-        .modifier(AccessSetupPresenter(access: model.access))
-        .sheet(isPresented: $model.showsCleanupHistory) {
-            CleanupHistoryView(model: model.cleanupHistory)
-        }
-        .sheet(isPresented: $model.showsCleanupDetails) {
-            if let outcome = model.cleanupOutcome {
-                CleanupDetailsView(outcome: outcome, onPermissions: model.reviewCleanupPermissions,
-                                   onClose: { model.showsCleanupDetails = false })
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-        .background(MainWindowRegistration())
-        .tint(.cyan)
-        .alert(model.operationIssues.contains(where: \.needsAccess) ? "File access required" : "Mac Polish", isPresented: Binding(
-            get: { model.operationMessage != nil },
-            set: { if !$0 { model.operationMessage = nil } }
-        )) {
-            if model.operationIssues.contains(where: \.needsAccess) {
-                Button("Review Permissions…") { model.reviewCleanupPermissions() }
-            }
-            Button("View Details…") { model.reviewCleanupDetails() }
-            Button("OK", role: .cancel) { model.operationMessage = nil }
-        } message: {
-            Text(model.operationMessage ?? "")
-        }
     }
 }
 
@@ -118,13 +116,20 @@ private struct SidebarView: View {
     @Binding var selection: SidebarDestination
 
     var body: some View {
-        List(selection: $selection) {
-            sidebarSection("WORKSPACE", items: [.overview, .health, .optimize, .memory, .storage, .systemData])
-            sidebarSection("FREE UP SPACE", items: [.cleanup, .largeFiles, .duplicates, .oldFiles, .artifacts])
-            sidebarSection("MANAGE", items: [.applications, .orphanedData, .developer, .startup])
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
+        VStack(spacing: 0) {
+            brand
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        sidebarSection("WORKSPACE", items: [.overview, .health, .optimize, .memory, .storage, .systemData])
+                        sidebarSection("FREE UP SPACE", items: [.cleanup, .largeFiles, .duplicates, .oldFiles, .artifacts])
+                        sidebarSection("MANAGE", items: [.applications, .orphanedData, .developer, .startup])
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 12)
+                }
+                .onChange(of: selection) { _, destination in proxy.scrollTo(destination, anchor: .center) }
+            }
+            .frame(minHeight: 0, maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 12) {
                 if model.cleanupOutcome != nil {
                     Button { model.reviewCleanupDetails() } label: {
@@ -150,7 +155,11 @@ private struct SidebarView: View {
                 }
             }.padding(16)
         }
-        .safeAreaInset(edge: .top) {
+        .frame(maxHeight: .infinity)
+        .background(.bar)
+    }
+
+    private var brand: some View {
             HStack(spacing: 10) {
                 Image(nsImage: Self.appIcon)
                     .resizable().scaledToFit()
@@ -169,7 +178,6 @@ private struct SidebarView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 22)
-        }
     }
 
     /// Decoded once: the sidebar re-renders on every model change.
@@ -177,18 +185,26 @@ private struct SidebarView: View {
         .flatMap { NSImage(contentsOf: $0) } ?? NSApplication.shared.applicationIconImage
 
     private func sidebarSection(_ title: String, items: [SidebarDestination]) -> some View {
-        Section {
-            ForEach(items) { item in
-                Label {
-                    Text(item.rawValue).font(.system(size: 13, weight: .medium))
-                } icon: {
-                    Image(systemName: item.icon).foregroundStyle(item.color)
-                }
-                .padding(.vertical, 6)
-                .tag(item)
-            }
-        } header: {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: 10, weight: .semibold)).tracking(1.3)
+                .foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 5)
+            ForEach(items) { item in
+                Button { selection = item } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.icon).foregroundStyle(item.color).frame(width: 20)
+                        Text(item.rawValue).font(.system(size: 13, weight: selection == item ? .semibold : .medium))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                    .background(selection == item ? Color.accentColor.opacity(0.18) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == item ? .isSelected : [])
+                .accessibilityIdentifier("sidebar.\(item.id)")
+                .id(item)
+            }
         }
     }
 }
@@ -445,18 +461,7 @@ private struct ResultsView: View {
             .padding(30)
 
             if let warning = model.scanWarning, model.state == .finished {
-                HStack(alignment: .top, spacing: 10) {
-                    ScrollView {
-                        Label(warning, systemImage: "exclamationmark.triangle")
-                            .font(.caption).foregroundStyle(.orange)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                    .frame(maxHeight: 80)
-                    Button("Review Scan Permissions…") { model.access.presented = true }
-                }
-                .padding(.horizontal, 30).padding(.bottom, 12)
+                ScanWarningBanner(message: warning) { model.access.presented = true }
             }
 
             let state = ModulePresentation.of(model.state, hasResults: !items.isEmpty)
@@ -489,13 +494,15 @@ private struct ResultsView: View {
                         .textFieldStyle(.plain)
                     Spacer()
                     Text("\(filteredItems.count) items").font(.caption).foregroundStyle(.secondary)
-                    Button("Deselect all") {
-                        let ids = Set(filteredItems.map(\.id))
+                    Button(visibleSelectedItems.isEmpty ? "Select all" : "Deselect all") {
+                        let shouldSelect = visibleSelectedItems.isEmpty
+                        let ids = Set(filteredItems.filter { $0.category != .trash }.map(\.id))
                         for index in model.items.indices where ids.contains(model.items[index].id) {
-                            model.items[index].isSelected = false
+                            model.items[index].isSelected = shouldSelect
                         }
                     }
                     .buttonStyle(.borderless)
+                    .disabled(filteredItems.allSatisfy { $0.category == .trash } || model.state == .cleaning)
                 }
                 .padding(14)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))

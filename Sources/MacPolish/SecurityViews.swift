@@ -422,6 +422,7 @@ struct OrphanedDataView: View {
             if model.items.isEmpty {
                 ContentUnavailableView("No leftover app data found", systemImage: "checkmark.circle",
                                        description: Text("Every app-named folder checked belongs to an installed app."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let unmatched = model.items.filter { $0.sameVendorApp == nil }
                 let shared = model.items.filter { $0.sameVendorApp != nil }
@@ -619,10 +620,14 @@ private struct SecurityWarning: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Label(text, systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
+            ScrollView {
+                Label(text, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .frame(height: 72)
             if let onReviewPermissions { Button("Review Scan Permissions…", action: onReviewPermissions) }
         }
     }

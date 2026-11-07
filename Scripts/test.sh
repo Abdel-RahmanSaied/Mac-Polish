@@ -24,7 +24,7 @@ typeset -a CHECKS=(DuplicateSelectionCheck UpdateCheck AccessSetupCheck Optimize
                    RemovalRightsCheck FullDiskAccessCheck AppCopiesCheck EngineEvaluationCheck AccessGateCheck
                    DiskInsightsCheck HealthCheck ProjectArtifactsCheck ReviewFixesCheck SecurityAuditCheck
                    ReleaseFlowsCheck CleanupHistoryCheck ReportPrivacyCheck
-                   HealthHistoryCheck)
+                   HealthHistoryCheck DeepScanCancellationCheck AdministratorRemovalCheck ApplicationBundleMetadataCheck)
 # Shell checks run after the Swift checks: real installer and signing tools on fixtures.
 typeset -a SCRIPT_CHECKS=(InstallerCheck)
 RUN_E2E=false

@@ -246,13 +246,17 @@ extension CleanupConfirmation {
     static func forApplications(_ apps: [ApplicationItem], hiddenBySearch: Int = 0) -> CleanupConfirmation? {
         guard !apps.isEmpty else { return nil }
         var notes = ["System apps are protected. Quit these apps first."]
+        let administratorCount = apps.filter(\.requiresAdministrator).count
+        if administratorCount > 0 {
+            notes.append("\(countText(administratorCount, "app")) require administrator approval. macOS handles these Trash moves and may ask for authentication. Mac Polish does not receive your password. Cancelling stops the remaining app removals.")
+        }
         let leftovers = apps.reduce(0) { $0 + $1.leftoverURLs.count }
         if leftovers > 0 {
             notes.append("Includes \(countText(leftovers, "library item")) (\(apps.reduce(Int64(0)) { $0 + $1.leftoverSize }.formattedBytes)) of app data.")
         }
         let blocked = apps.filter { !$0.canRemove }.count
         if blocked > 0 {
-            notes.append("\(countText(blocked, "app")) need an administrator and will be skipped; remove them in Finder.")
+            notes.append("\(countText(blocked, "app")) are protected and will be skipped.")
         }
         return CleanupConfirmation(
             title: title(count: apps.count, "app"), source: "Applications",
